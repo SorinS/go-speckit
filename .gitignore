@@ -1,0 +1,14 @@
+# Binaries
+/specify
+/bin/
+*.exe
+
+# Go build/test artifacts
+*.test
+*.out
+/dist/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

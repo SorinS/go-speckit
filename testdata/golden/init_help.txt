@@ -1,0 +1,66 @@
+                                                                                
+ Usage: specify init [OPTIONS] [PROJECT_NAME]                                   
+                                                                                
+ Initialize a new Specify project.                                              
+                                                                                
+ Project files are scaffolded from assets bundled inside the specify-cli        
+ package, so initialization does not need network access and templates          
+ match the installed CLI version.                                               
+                                                                                
+ This command will:                                                             
+ 1. Check that required tools are installed                                     
+ 2. Let you choose your coding agent integration, or default to Copilot         
+    in non-interactive sessions                                                 
+ 3. Install bundled Spec Kit templates, scripts, workflow, and shared           
+    project infrastructure                                                      
+ 4. Set up coding agent integration commands and optional presets               
+                                                                                
+ Examples:                                                                      
+     specify init my-project                                                    
+     specify init my-project --integration claude                               
+     specify init --ignore-agent-tools my-project                               
+     specify init . --integration claude         # Initialize in current        
+ directory                                                                      
+     specify init .                     # Initialize in current directory       
+ (interactive integration selection)                                            
+     specify init --here --integration claude    # Alternative syntax for       
+ current directory                                                              
+     specify init --here --integration codex --integration-options="--skills"   
+     specify init --here --integration codebuddy                                
+     specify init --here --integration vibe      # Initialize with Mistral Vibe 
+ support                                                                        
+     specify init --here                                                        
+     specify init --here --force  # Skip confirmation when current directory    
+ not empty                                                                      
+     specify init my-project --integration claude   # Claude installs skills by 
+ default                                                                        
+     specify init --here --integration gemini                                   
+     specify init my-project --integration generic                              
+ --integration-options="--commands-dir .myagent/commands/"  # Bring your own    
+ agent; requires --commands-dir                                                 
+     specify init my-project --integration claude --preset                      
+ healthcare-compliance  # With preset                                           
+                                                                                
+╭─ Arguments ──────────────────────────────────────────────────────────────────╮
+│   [project_name]      TEXT  Name for your new project directory (optional if │
+│                             using --here, or use '.' for current directory)  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─ Options ────────────────────────────────────────────────────────────────────╮
+│ --script                     TEXT  Script type to use: sh or ps              │
+│ --ignore-agent-tools               Skip checks for coding agent tools like   │
+│                                    Claude Code                               │
+│ --here                             Initialize project in the current         │
+│                                    directory instead of creating a new one   │
+│ --force                            Force merge/overwrite when using --here   │
+│                                    (skip confirmation)                       │
+│ --preset                     TEXT  Install a preset during initialization    │
+│                                    (by preset ID)                            │
+│ --integration                TEXT  AI coding agent integration to use (e.g.  │
+│                                    --integration copilot). See 'specify      │
+│                                    check' for available integrations.        │
+│ --integration-options        TEXT  Options for the integration (e.g.         │
+│                                    --integration-options="--commands-dir     │
+│                                    .myagent/cmds")                           │
+│ --help                             Show this message and exit.               │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
