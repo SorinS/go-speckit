@@ -42,10 +42,12 @@ to Go as a **drop-in replacement** for the `specify` CLI.
 
 ## Phases / status
 - [x] P0 Foundation: go.mod, git, dirs, embed core_pack (63 files), reference oracle + goldens
-- [ ] P1 Leaf utils: version, util, initoptions, invocation, githubhttp
-- [ ] P2 Console/UI: banner, StepTracker, tables, arrow-select (bubbletea/lipgloss)
-- [ ] P3 Integration registry: base types (Markdown/Toml/Yaml/Skills), 34 integration configs, AGENT_CONFIG
-- [ ] P4 Core commands: version, check (working binary, verified vs golden)
+- [~] P1 Leaf utils: version ✓, invocation ✓, initoptions/util/githubhttp pending
+- [~] P2 Console/UI: banner ✓ (exact parity), StepTracker ✓, Panel/markup ✓; arrow-select (raw input) pending
+- [x] P3 Integration registry: 34 integration configs + AGENT_CONFIG (generated, faithful). Base-class
+      behavior (Markdown/Toml/Yaml/Skills scaffolding logic) pending in P5/P6.
+- [~] P4 Core commands: version ✓ (incl. --features --json, exact parity), check ✓; self/extension/
+      integration/preset/bundle/workflow stubbed with faithful help text
 - [ ] P5 init: assets install (shared_infra), agent scaffolding, init-options
 - [ ] P6 Integration mgmt commands (add/switch/upgrade/use/info/status/migrate)
 - [ ] P7 Workflows: engine, expressions, 11 step types, catalog, commands
