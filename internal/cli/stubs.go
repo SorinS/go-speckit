@@ -4,6 +4,7 @@ import (
 	"io"
 
 	"github.com/sorins/go-speckit/internal/authentication"
+	bundlercommands "github.com/sorins/go-speckit/internal/bundler/commands"
 	"github.com/sorins/go-speckit/internal/console"
 	"github.com/sorins/go-speckit/internal/extensions"
 	"github.com/sorins/go-speckit/internal/githubhttp"
@@ -123,7 +124,7 @@ func newPresetCmd() *cobra.Command {
 }
 
 func newBundleCmd() *cobra.Command {
-	return &cobra.Command{Use: "bundle", Short: "Discover, install, and author Spec Kit bundles", RunE: notImplemented("bundle")}
+	return bundlercommands.NewBundleCommand()
 }
 
 func newWorkflowCmd() *cobra.Command {
