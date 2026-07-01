@@ -44,18 +44,29 @@ to Go as a **drop-in replacement** for the `specify` CLI.
 - [x] P0 Foundation: go.mod, git, dirs, embed core_pack (63 files), reference oracle + goldens
 - [~] P1 Leaf utils: version ✓, invocation ✓, initoptions/util/githubhttp pending
 - [~] P2 Console/UI: banner ✓ (exact parity), StepTracker ✓, Panel/markup ✓; arrow-select (raw input) pending
-- [x] P3 Integration registry: 34 integration configs + AGENT_CONFIG (generated, faithful). Base-class
-      behavior (Markdown/Toml/Yaml/Skills scaffolding logic) pending in P5/P6.
-- [~] P4 Core commands: version ✓ (incl. --features --json, exact parity), check ✓; self/extension/
-      integration/preset/bundle/workflow stubbed with faithful help text
-- [ ] P5 init: assets install (shared_infra), agent scaffolding, init-options
-- [ ] P6 Integration mgmt commands (add/switch/upgrade/use/info/status/migrate)
-- [ ] P7 Workflows: engine, expressions, 11 step types, catalog, commands
-- [ ] P8 Bundler: models, services (resolver/installer/packager/conflict/validator), commands
-- [ ] P9 Presets + Extensions commands
-- [ ] P10 Authentication: github, azure_devops, http, config
-- [ ] P11 self check/upgrade (rethink upgrade for Go binary distribution)
-- [ ] P12 Parity verification: golden-file diffs of `init` output trees per flag matrix
+- [x] P3 Integration framework: Integration interface + Base + 4 format bases (scaffolding logic) ✓;
+      20 per-agent overrides + 14 pure-config via NewFromMeta ✓; instance registry (For/All).
+- [x] P4 Core commands: version ✓, check ✓, workflow ✓ (full command group).
+- [x] P5 init ✓: shared_infra install, agent scaffolding, init-options, integration.json, workflow install,
+      constitution, next-steps. SelectWithArrows (raw TTY). BYTE-PARITY verified vs golden (only known
+      diff: speckit.manifest.json key order — Go embed sorts vs Python fs-order; functionally irrelevant).
+- [x] P7 Workflows ✓: engine, expressions, 11 step types, catalog, command group.
+- [~] P6 Integration mgmt commands + auth + self + catalogs (Phase 6A in progress).
+- [ ] P8 Bundler: models, services (resolver/installer/packager/conflict/validator), commands (Phase 6C).
+- [ ] P9 Presets + Extensions commands (Phase 6B).
+- [~] P10 Authentication: github, azure_devops, http, config (Phase 6A in progress).
+- [~] P11 self check/upgrade — check ported; upgrade adapted for Go binary distribution (Phase 6A).
+
+### Verified parity so far
+- version --features --json, no-args banner, version panel: exact.
+- `specify init` scaffold trees for 17 agents across all 4 formats + copilot/hermes bespoke: byte-for-byte
+  (sole exception: internal shared-manifest key ordering, documented above).
+- Automated: internal/integrations/parity_test.go, internal/cli/init_parity_test.go.
+
+### Remaining
+- Phase 6B: extension + preset command groups (extensions/, presets/).
+- Phase 6C: bundler subsystem + bundle command group.
+- Final: full CLI help-text parity sweep; wire preset install path in init.
 
 ## Parity testing
 `testdata/golden/` holds reference outputs. Compare Go output against Python tool for:
