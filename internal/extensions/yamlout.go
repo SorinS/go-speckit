@@ -1,11 +1,9 @@
 package extensions
 
 import (
-	"bytes"
 	"sort"
 
-	"github.com/sorins/go-speckit/internal/registrar"
-	"gopkg.in/yaml.v3"
+	"github.com/sorins/go-speckit/internal/pyyaml"
 )
 
 // hookEntryKeyOrder is the canonical key order for a registered hook entry, as
@@ -18,13 +16,13 @@ var hookEntryKeyOrder = []string{
 // dumpExtensionsConfig serializes the extensions.yml config with ordered keys.
 //
 // It mirrors HookExecutor.save_project_config's yaml.dump(config,
-// default_flow_style=False, sort_keys=False, allow_unicode=True). Keys are
-// emitted in the canonical order the Python config uses. Note: yaml.v3 indents
-// block-sequence items under their parent key, whereas PyYAML does not — the
-// same documented yaml.v3 vs PyYAML whitespace divergence used elsewhere in
-// this repo.
-func dumpExtensionsConfig(config map[string]any) string {
-	root := registrar.NewOrderedMap()
+// default_flow_style=False, sort_keys=False, allow_unicode=True). Hook events
+// are emitted in config declaration order (Python dict insertion order); entry
+// keys follow the canonical register_hooks order. Emission goes through
+// internal/pyyaml, whose block emitter matches PyYAML byte-for-byte (yaml.v3
+// diverges on block-sequence indentation and empty-string quoting).
+func dumpExtensionsConfig(config map[string]any) (string, error) {
+	root := pyyaml.NewMap()
 	for _, key := range orderKeys(config, []string{"installed", "settings", "hooks"}) {
 		val := config[key]
 		switch key {
@@ -36,16 +34,7 @@ func dumpExtensionsConfig(config map[string]any) string {
 			root.Set(key, toYAMLValue(val))
 		}
 	}
-
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(root); err != nil {
-		_ = enc.Close()
-		return ""
-	}
-	_ = enc.Close()
-	return buf.String()
+	return pyyaml.SafeDump(root)
 }
 
 // orderKeys returns the keys of m in the given preferred order first, followed
@@ -74,37 +63,52 @@ func orderedSettings(val any) any {
 	if !ok {
 		return toYAMLValue(val)
 	}
-	om := registrar.NewOrderedMap()
+	om := pyyaml.NewMap()
 	for _, k := range orderKeys(settings, []string{"auto_execute_hooks"}) {
 		om.Set(k, toYAMLValue(settings[k]))
 	}
 	return om
 }
 
+// orderedHooks builds the ordered hooks mapping for emission. It accepts the
+// ordered *pyyaml.Map stored in config (preserving event declaration order) and
+// falls back to sorted keys for a plain map (defensive).
 func orderedHooks(val any) any {
-	hooks, ok := asStringMap(val)
-	if !ok {
-		return toYAMLValue(val)
-	}
-	om := registrar.NewOrderedMap()
-	names := make([]string, 0, len(hooks))
-	for k := range hooks {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		list, isList := hooks[name].([]any)
-		if !isList {
-			om.Set(name, toYAMLValue(hooks[name]))
-			continue
+	om := pyyaml.NewMap()
+	switch hooks := val.(type) {
+	case *pyyaml.Map:
+		for _, name := range hooks.Keys() {
+			v, _ := hooks.Get(name)
+			om.Set(name, orderedHookList(v))
 		}
-		entries := make([]any, 0, len(list))
-		for _, item := range list {
-			entries = append(entries, orderedHookEntry(item))
+	default:
+		m, ok := asStringMap(val)
+		if !ok {
+			return toYAMLValue(val)
 		}
-		om.Set(name, entries)
+		names := make([]string, 0, len(m))
+		for k := range m {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			om.Set(name, orderedHookList(m[name]))
+		}
 	}
 	return om
+}
+
+// orderedHookList converts an event's hook list into a []any of ordered entries.
+func orderedHookList(v any) any {
+	list, isList := v.([]any)
+	if !isList {
+		return toYAMLValue(v)
+	}
+	entries := make([]any, 0, len(list))
+	for _, item := range list {
+		entries = append(entries, orderedHookEntry(item))
+	}
+	return entries
 }
 
 func orderedHookEntry(item any) any {
@@ -112,21 +116,23 @@ func orderedHookEntry(item any) any {
 	if !ok {
 		return toYAMLValue(item)
 	}
-	om := registrar.NewOrderedMap()
+	om := pyyaml.NewMap()
 	for _, k := range orderKeys(entry, hookEntryKeyOrder) {
 		om.Set(k, toYAMLValue(entry[k]))
 	}
 	return om
 }
 
-// toYAMLValue recursively converts a plain Go value into a form the yaml encoder
-// emits with deterministic key order: maps become registrar.OrderedMap with
+// toYAMLValue recursively converts a plain Go value into a form the pyyaml
+// emitter renders deterministically: maps become *pyyaml.Map with
 // alphabetically-sorted keys, lists are converted element-wise, and scalars pass
 // through unchanged.
 func toYAMLValue(v any) any {
 	switch t := v.(type) {
+	case *pyyaml.Map:
+		return t
 	case map[string]any:
-		om := registrar.NewOrderedMap()
+		om := pyyaml.NewMap()
 		keys := make([]string, 0, len(t))
 		for k := range t {
 			keys = append(keys, k)

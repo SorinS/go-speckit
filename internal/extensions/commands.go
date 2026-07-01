@@ -44,6 +44,7 @@ import (
 	"github.com/sorins/go-speckit/internal/assets"
 	"github.com/sorins/go-speckit/internal/console"
 	"github.com/sorins/go-speckit/internal/initoptions"
+	"github.com/sorins/go-speckit/internal/pyyaml"
 	"github.com/sorins/go-speckit/internal/registrar"
 	"github.com/sorins/go-speckit/internal/util"
 	"github.com/sorins/go-speckit/internal/version"
@@ -1518,7 +1519,7 @@ func updateWrapError(err error) error {
 type updateState struct {
 	backupRegistryEntry *OrderedJSON
 	backupInstalled     any
-	backupHooks         map[string][]any
+	backupHooks         *pyyaml.Map
 	backupHooksCaptured bool
 }
 
@@ -1558,11 +1559,12 @@ func doOneUpdate(manager *ExtensionManager, catalog *ExtensionCatalog, hookExecu
 	// 3. Backup hooks + installed list from extensions.yml.
 	config := hookExecutor.GetProjectConfig()
 	st.backupInstalled = config["installed"]
-	st.backupHooks = map[string][]any{}
+	st.backupHooks = pyyaml.NewMap()
 	st.backupHooksCaptured = true
-	if hooksMap, ok := asStringMap(config["hooks"]); ok {
-		for hookName, hookVal := range hooksMap {
-			list, ok := hookVal.([]any)
+	if _, ok := config["hooks"].(*pyyaml.Map); ok {
+		hooksMap := configHooks(config)
+		for _, hookName := range hooksMap.Keys() {
+			list, ok := hooksMap.GetOr(hookName, nil).([]any)
 			if !ok {
 				continue
 			}
@@ -1573,7 +1575,7 @@ func doOneUpdate(manager *ExtensionManager, catalog *ExtensionCatalog, hookExecu
 				}
 			}
 			if len(extHooks) > 0 {
-				st.backupHooks[hookName] = extHooks
+				st.backupHooks.Set(hookName, extHooks)
 			}
 		}
 	}
@@ -1688,17 +1690,15 @@ func rollbackUpdate(manager *ExtensionManager, hookExecutor *HookExecutor, proje
 	// Restore hooks + installed list in extensions.yml.
 	if st.backupHooksCaptured {
 		config := hookExecutor.GetProjectConfig()
-		hooksMap, ok := asStringMap(config["hooks"])
-		if !ok {
-			hooksMap = map[string]any{}
+		hooksMap := configHooks(config)
+		for _, hookName := range hooksMap.Keys() {
+			list, _ := hooksMap.GetOr(hookName, nil).([]any)
+			hooksMap.Set(hookName, filterOutExtension(list, extensionID))
 		}
-		for hookName := range hooksMap {
-			list, _ := hooksMap[hookName].([]any)
-			hooksMap[hookName] = filterOutExtension(list, extensionID)
-		}
-		for hookName, hooks := range st.backupHooks {
-			list, _ := hooksMap[hookName].([]any)
-			hooksMap[hookName] = append(list, hooks...)
+		for _, hookName := range st.backupHooks.Keys() {
+			hooks, _ := st.backupHooks.GetOr(hookName, nil).([]any)
+			list, _ := hooksMap.GetOr(hookName, nil).([]any)
+			hooksMap.Set(hookName, append(list, hooks...))
 		}
 		config["hooks"] = hooksMap
 		config["installed"] = st.backupInstalled
@@ -1895,12 +1895,12 @@ func extensionDisable(extension string) error {
 // is present (matching the Python `if "hooks" in config:` guard).
 func setHooksEnabledFor(hookExecutor *HookExecutor, extensionID string, enabled bool) error {
 	config := hookExecutor.GetProjectConfig()
-	hooksMap, ok := asStringMap(config["hooks"])
-	if !ok {
+	if _, ok := config["hooks"].(*pyyaml.Map); !ok {
 		return nil
 	}
-	for hookName := range hooksMap {
-		list, _ := hooksMap[hookName].([]any)
+	hooksMap := configHooks(config)
+	for _, hookName := range hooksMap.Keys() {
+		list, _ := hooksMap.GetOr(hookName, nil).([]any)
 		for _, item := range list {
 			if m, ok := asStringMap(item); ok {
 				if s, _ := m["extension"].(string); s == extensionID {

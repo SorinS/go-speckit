@@ -11,6 +11,7 @@ import (
 
 	"github.com/sorins/go-speckit/internal/agents"
 	"github.com/sorins/go-speckit/internal/initoptions"
+	"github.com/sorins/go-speckit/internal/pyyaml"
 	"gopkg.in/yaml.v3"
 )
 
@@ -109,8 +110,25 @@ func defaultHookConfig() map[string]any {
 	return map[string]any{
 		"installed": []any{},
 		"settings":  map[string]any{"auto_execute_hooks": true},
-		"hooks":     map[string]any{},
+		"hooks":     pyyaml.NewMap(),
 	}
+}
+
+// configHooks returns config["hooks"] as an ordered event map. It returns an
+// empty ordered map when the value is absent or of an unexpected type, so
+// read-only callers never see a non-mapping (mirrors the Python normalization).
+func configHooks(config map[string]any) *pyyaml.Map {
+	if m, ok := config["hooks"].(*pyyaml.Map); ok && m != nil {
+		return m
+	}
+	return pyyaml.NewMap()
+}
+
+// eventList returns the []any hook list stored under event in an ordered hook
+// map, or nil when absent or not a list.
+func eventList(hooks *pyyaml.Map, event string) []any {
+	list, _ := hooks.GetOr(event, nil).([]any)
+	return list
 }
 
 // GetProjectConfig loads and normalizes project-level extension configuration.
@@ -125,12 +143,7 @@ func (h *HookExecutor) GetProjectConfig() map[string]any {
 	if !ok {
 		return defaultHookConfig()
 	}
-	// Normalize nested fields.
-	if _, ok := asStringMap(result["hooks"]); !ok {
-		result["hooks"] = map[string]any{}
-	} else {
-		result["hooks"], _ = asStringMap(result["hooks"])
-	}
+	// Normalize installed / settings.
 	if _, ok := result["installed"].([]any); !ok {
 		result["installed"] = []any{}
 	}
@@ -139,12 +152,18 @@ func (h *HookExecutor) GetProjectConfig() map[string]any {
 	} else {
 		result["settings"], _ = asStringMap(result["settings"])
 	}
-	// Sanitize hook event values.
-	hooks := result["hooks"].(map[string]any)
-	for eventKey, eventVal := range hooks {
-		list, isList := eventVal.([]any)
+	// Normalize hooks into an ordered event map preserving the file's event
+	// declaration order (Python's dict is insertion-ordered).
+	rawHooks, hooksOk := asStringMap(result["hooks"])
+	if !hooksOk {
+		result["hooks"] = pyyaml.NewMap()
+		return result
+	}
+	ordered := pyyaml.NewMap()
+	for _, eventKey := range mergedEventOrder(topMappingKeyOrder(raw, "hooks"), rawHooks) {
+		list, isList := rawHooks[eventKey].([]any)
 		if !isList {
-			hooks[eventKey] = []any{}
+			ordered.Set(eventKey, []any{})
 			continue
 		}
 		filtered := []any{}
@@ -153,9 +172,32 @@ func (h *HookExecutor) GetProjectConfig() map[string]any {
 				filtered = append(filtered, m)
 			}
 		}
-		hooks[eventKey] = filtered
+		ordered.Set(eventKey, filtered)
 	}
+	result["hooks"] = ordered
 	return result
+}
+
+// mergedEventOrder returns the declared event order followed by any event keys
+// present in hooks but not covered by the declared order (sorted, for
+// determinism).
+func mergedEventOrder(declared []string, hooks map[string]any) []string {
+	out := make([]string, 0, len(hooks))
+	seen := map[string]bool{}
+	for _, k := range declared {
+		if _, ok := hooks[k]; ok && !seen[k] {
+			out = append(out, k)
+			seen[k] = true
+		}
+	}
+	rest := make([]string, 0)
+	for k := range hooks {
+		if !seen[k] {
+			rest = append(rest, k)
+		}
+	}
+	sort.Strings(rest)
+	return append(out, rest...)
 }
 
 // SaveProjectConfig writes project-level extension configuration. Ports
@@ -164,7 +206,11 @@ func (h *HookExecutor) SaveProjectConfig(config map[string]any) error {
 	if err := os.MkdirAll(filepath.Dir(h.configFile), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(h.configFile, []byte(dumpExtensionsConfig(config)), 0o644)
+	rendered, err := dumpExtensionsConfig(config)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(h.configFile, []byte(rendered), 0o644)
 }
 
 // RegisterExtension adds an extension to the installed list. Ports
@@ -266,16 +312,18 @@ func (h *HookExecutor) RegisterHooks(manifest *ExtensionManifest) error {
 	config := h.GetProjectConfig()
 	changed := false
 
-	hooksAny, ok := asStringMap(config["hooks"])
-	if !ok {
-		hooksAny = map[string]any{}
+	// config["hooks"] is normalized to an ordered event map by GetProjectConfig.
+	hooksAny := configHooks(config)
+	if _, ok := config["hooks"].(*pyyaml.Map); !ok {
 		config["hooks"] = hooksAny
 		changed = true
 	} else {
-		for hName, hVal := range hooksAny {
+		// Sanitize existing hook lists to prevent crashes downstream.
+		for _, hName := range hooksAny.Keys() {
+			hVal, _ := hooksAny.Get(hName)
 			list, isList := hVal.([]any)
 			if !isList {
-				hooksAny[hName] = []any{}
+				hooksAny.Set(hName, []any{})
 				changed = true
 				continue
 			}
@@ -286,7 +334,7 @@ func (h *HookExecutor) RegisterHooks(manifest *ExtensionManifest) error {
 				}
 			}
 			if len(filtered) != len(list) {
-				hooksAny[hName] = filtered
+				hooksAny.Set(hName, filtered)
 				changed = true
 			}
 		}
@@ -300,23 +348,23 @@ func (h *HookExecutor) RegisterHooks(manifest *ExtensionManifest) error {
 
 	// Purge this extension's entries from events the new manifest no longer
 	// declares.
-	for _, hName := range sortedKeys(hooksAny) {
+	for _, hName := range hooksAny.Keys() {
 		if declaredEvents[hName] {
 			continue
 		}
-		list, _ := hooksAny[hName].([]any)
+		list := eventList(hooksAny, hName)
 		kept := filterOutExtension(list, manifest.ID())
 		if !reflect.DeepEqual(kept, list) {
-			hooksAny[hName] = kept
+			hooksAny.Set(hName, kept)
 			changed = true
 		}
 	}
 
-	// Register each hook.
-	for _, hookName := range sortedKeys(manifestHooks) {
+	// Register each hook, in manifest declaration order.
+	for _, hookName := range manifest.HookOrder() {
 		hookConfig := manifestHooks[hookName]
-		if _, ok := hooksAny[hookName].([]any); !ok {
-			hooksAny[hookName] = []any{}
+		if _, ok := hooksAny.GetOr(hookName, nil).([]any); !ok {
+			hooksAny.Set(hookName, []any{})
 			changed = true
 		}
 
@@ -326,7 +374,7 @@ func (h *HookExecutor) RegisterHooks(manifest *ExtensionManifest) error {
 			if !ok {
 				continue
 			}
-			command, _ := entry["command"]
+			command := entry["command"]
 			if !pyBool(command) {
 				continue
 			}
@@ -344,23 +392,24 @@ func (h *HookExecutor) RegisterHooks(manifest *ExtensionManifest) error {
 			newEntries.set(commandStr, built)
 		}
 
-		originalList, _ := hooksAny[hookName].([]any)
+		originalList := eventList(hooksAny, hookName)
 		deduped := filterOutExtension(originalList, manifest.ID())
 		deduped = append(deduped, newEntries.values()...)
 		if !reflect.DeepEqual(deduped, originalList) {
-			hooksAny[hookName] = deduped
+			hooksAny.Set(hookName, deduped)
 			changed = true
 		}
 	}
 
-	// Drop empty hook arrays.
-	nonEmpty := map[string]any{}
-	for name, hooks := range hooksAny {
-		if pyBool(hooks) {
-			nonEmpty[name] = hooks
+	// Drop empty hook arrays, preserving event order.
+	nonEmpty := pyyaml.NewMap()
+	for _, name := range hooksAny.Keys() {
+		v, _ := hooksAny.Get(name)
+		if pyBool(v) {
+			nonEmpty.Set(name, v)
 		}
 	}
-	if !reflect.DeepEqual(nonEmpty, hooksAny) {
+	if nonEmpty.Len() != hooksAny.Len() {
 		config["hooks"] = nonEmpty
 		changed = true
 	}
@@ -379,24 +428,25 @@ func (h *HookExecutor) UnregisterHooks(extensionID string) error {
 	}
 
 	config := h.GetProjectConfig()
-	hooksAny, ok := asStringMap(config["hooks"])
-	if !ok {
+	if _, ok := config["hooks"].(*pyyaml.Map); !ok {
 		return nil
 	}
+	hooksAny := configHooks(config)
 
-	for _, hookName := range sortedKeys(hooksAny) {
-		list, isList := hooksAny[hookName].([]any)
+	for _, hookName := range hooksAny.Keys() {
+		list, isList := hooksAny.GetOr(hookName, nil).([]any)
 		if !isList {
-			hooksAny[hookName] = []any{}
+			hooksAny.Set(hookName, []any{})
 			continue
 		}
-		hooksAny[hookName] = filterOutExtension(list, extensionID)
+		hooksAny.Set(hookName, filterOutExtension(list, extensionID))
 	}
 
-	nonEmpty := map[string]any{}
-	for name, hooks := range hooksAny {
-		if pyBool(hooks) {
-			nonEmpty[name] = hooks
+	nonEmpty := pyyaml.NewMap()
+	for _, name := range hooksAny.Keys() {
+		v, _ := hooksAny.Get(name)
+		if pyBool(v) {
+			nonEmpty.Set(name, v)
 		}
 	}
 	config["hooks"] = nonEmpty
@@ -408,11 +458,11 @@ func (h *HookExecutor) UnregisterHooks(extensionID string) error {
 // HookExecutor.get_hooks_for_event.
 func (h *HookExecutor) GetHooksForEvent(eventName string) []map[string]any {
 	config := h.GetProjectConfig()
-	hooksMap, _ := asStringMap(config["hooks"])
-	eventList, _ := hooksMap[eventName].([]any)
+	hooksMap := configHooks(config)
+	events := eventList(hooksMap, eventName)
 
 	enabled := []map[string]any{}
-	for _, item := range eventList {
+	for _, item := range events {
 		m, ok := asStringMap(item)
 		if !ok {
 			continue
@@ -609,12 +659,12 @@ func (h *HookExecutor) DisableHooks(extensionID string) error {
 
 func (h *HookExecutor) setHooksEnabled(extensionID string, enabled bool) error {
 	config := h.GetProjectConfig()
-	hooksMap, ok := asStringMap(config["hooks"])
-	if !ok {
+	if _, ok := config["hooks"].(*pyyaml.Map); !ok {
 		return nil
 	}
-	for _, hookName := range sortedKeys(hooksMap) {
-		list, _ := hooksMap[hookName].([]any)
+	hooksMap := configHooks(config)
+	for _, hookName := range hooksMap.Keys() {
+		list := eventList(hooksMap, hookName)
 		for _, item := range list {
 			if m, ok := asStringMap(item); ok {
 				if s, _ := m["extension"].(string); s == extensionID {
@@ -643,15 +693,6 @@ func filterOutExtension(list []any, extensionID string) []any {
 		kept = append(kept, item)
 	}
 	return kept
-}
-
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 func pyStrDefault(m map[string]any, key, def string) string {

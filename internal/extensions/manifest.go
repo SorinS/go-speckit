@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/sorins/go-speckit/internal/util"
@@ -29,6 +30,11 @@ type ExtensionManifest struct {
 	Path     string
 	Warnings []string
 	data     map[string]any
+	// hookOrder records the declaration order of the top-level "hooks" mapping
+	// keys as they appear in extension.yml. Go maps are unordered, so this is
+	// captured from the parse tree to reproduce Python's insertion-ordered
+	// manifest.hooks.items() iteration in HookExecutor.register_hooks.
+	hookOrder []string
 }
 
 // NewExtensionManifest loads and validates an extension manifest. Ports
@@ -59,6 +65,7 @@ func (m *ExtensionManifest) loadYAML(path string) (map[string]any, error) {
 	if err := yaml.Unmarshal(raw, &parsed); err != nil {
 		return nil, NewValidationError(fmt.Sprintf("Invalid YAML in %s: %s", path, err))
 	}
+	m.hookOrder = topMappingKeyOrder(raw, "hooks")
 	parsed = normalizeYAML(parsed)
 	data, ok := parsed.(map[string]any)
 	if !ok {
@@ -404,6 +411,62 @@ func (m *ExtensionManifest) Hooks() map[string]any {
 		return map[string]any{}
 	}
 	return hooks
+}
+
+// HookOrder returns the hook event names in extension.yml declaration order.
+// It reproduces iteration over Python's insertion-ordered manifest.hooks dict.
+// Any event present in the hooks mapping but missing from the captured order
+// (should not happen in practice) is appended in sorted order for determinism.
+func (m *ExtensionManifest) HookOrder() []string {
+	hooks := m.Hooks()
+	out := make([]string, 0, len(hooks))
+	seen := map[string]bool{}
+	for _, k := range m.hookOrder {
+		if _, ok := hooks[k]; ok && !seen[k] {
+			out = append(out, k)
+			seen[k] = true
+		}
+	}
+	rest := make([]string, 0)
+	for k := range hooks {
+		if !seen[k] {
+			rest = append(rest, k)
+		}
+	}
+	sort.Strings(rest)
+	return append(out, rest...)
+}
+
+// topMappingKeyOrder parses raw YAML and returns the ordered keys of the
+// top-level mapping value stored under key. It returns nil when the document is
+// not a mapping or the key is absent or not a mapping.
+func topMappingKeyOrder(raw []byte, key string) []string {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil
+	}
+	if len(doc.Content) == 0 {
+		return nil
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value != key {
+			continue
+		}
+		val := root.Content[i+1]
+		if val.Kind != yaml.MappingNode {
+			return nil
+		}
+		order := make([]string, 0, len(val.Content)/2)
+		for j := 0; j+1 < len(val.Content); j += 2 {
+			order = append(order, val.Content[j].Value)
+		}
+		return order
+	}
+	return nil
 }
 
 // GetHash returns the SHA256 hash of the manifest file. Ports
