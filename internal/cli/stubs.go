@@ -26,15 +26,6 @@ func notImplemented(name string) func(*cobra.Command, []string) error {
 	}
 }
 
-func newInitCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "init",
-		Short: "Initialize a new Specify project.",
-		RunE:  notImplemented("init"),
-	}
-	return cmd
-}
-
 func newSelfCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "self",
