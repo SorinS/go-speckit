@@ -5,9 +5,12 @@ import (
 
 	"github.com/sorins/go-speckit/internal/authentication"
 	"github.com/sorins/go-speckit/internal/console"
+	"github.com/sorins/go-speckit/internal/extensions"
 	"github.com/sorins/go-speckit/internal/githubhttp"
 	intcatalog "github.com/sorins/go-speckit/internal/integrations/catalog"
 	intcommands "github.com/sorins/go-speckit/internal/integrations/commands"
+	"github.com/sorins/go-speckit/internal/presets"
+	"github.com/sorins/go-speckit/internal/registrar"
 	"github.com/sorins/go-speckit/internal/workflows"
 	// Blank import so the eleven built-in workflow step types self-register via
 	// their package init() functions. package internal/workflows/steps imports
@@ -63,6 +66,18 @@ func init() {
 	// github_provider_hosts(): the trusted GitHub / GHES host allowlist.
 	workflows.GitHubProviderHosts = authentication.GithubProviderHosts
 
+	// resolve_active_skills_dir: the preset/extension skill-registration paths
+	// reach for the top-level specify_cli helper through these deferred hooks.
+	// registrar.SubstituteCoreTemplate is wired analogously by internal/presets;
+	// these three complete the "CLI integrate stage assigns these" contract so
+	// installing a preset/extension that ships agent skills registers them.
+	registrar.ResolveActiveSkillsDir = resolveActiveSkillsDir
+	extensions.ResolveActiveSkillsDir = resolveActiveSkillsDir
+
+	// _print_cli_warning: extension skill/command registration emits best-effort
+	// warnings through this hook (identical signature to the local helper).
+	extensions.PrintCLIWarning = printCLIWarning
+
 	// resolve_github_release_asset_api_url(url, open_url, timeout, github_hosts):
 	// map a GitHub release/download URL to its REST API asset URL, or "" when the
 	// URL is not a resolvable GitHub asset.
@@ -96,7 +111,7 @@ func notImplemented(name string) func(*cobra.Command, []string) error {
 }
 
 func newExtensionCmd() *cobra.Command {
-	return &cobra.Command{Use: "extension", Short: "Manage spec-kit extensions", RunE: notImplemented("extension")}
+	return extensions.NewExtensionCommand()
 }
 
 func newIntegrationCmd() *cobra.Command {
@@ -104,7 +119,7 @@ func newIntegrationCmd() *cobra.Command {
 }
 
 func newPresetCmd() *cobra.Command {
-	return &cobra.Command{Use: "preset", Short: "Manage spec-kit presets", RunE: notImplemented("preset")}
+	return presets.NewPresetCommand()
 }
 
 func newBundleCmd() *cobra.Command {

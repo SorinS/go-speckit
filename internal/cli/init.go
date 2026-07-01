@@ -14,8 +14,9 @@
 //     padding, so the red/yellow/cyan/magenta borders and the default-padded
 //     Failure/Debug panels are not reproduced byte-for-byte; the colored title
 //     markup is preserved.
-//   - --preset is not wired to a presets package in this build: it prints a
-//     clear notice and continues (does not fail init).
+//   - --preset installs via internal/presets (local dir, bundled/embedded, or
+//     catalog), mirroring init.py's preset block; failures emit the same
+//     _print_cli_warning diagnostic and never fail init.
 //   - init.py performs no git init, so neither does this port.
 package cli
 
@@ -33,10 +34,12 @@ import (
 	"github.com/sorins/go-speckit/internal/agents"
 	"github.com/sorins/go-speckit/internal/assets"
 	"github.com/sorins/go-speckit/internal/console"
+	"github.com/sorins/go-speckit/internal/extensions"
 	"github.com/sorins/go-speckit/internal/initoptions"
 	"github.com/sorins/go-speckit/internal/integrations"
 	"github.com/sorins/go-speckit/internal/integrations/manifest"
 	intstate "github.com/sorins/go-speckit/internal/integrations/state"
+	"github.com/sorins/go-speckit/internal/presets"
 	"github.com/sorins/go-speckit/internal/sharedinfra"
 	"github.com/sorins/go-speckit/internal/util"
 	"github.com/sorins/go-speckit/internal/version"
@@ -410,7 +413,10 @@ This command will:
 				ensureExecutableScripts(projectPath, tracker)
 
 				if preset != "" {
-					console.Print("[yellow]--preset is not yet supported in this build[/yellow]")
+					if perr := installPresetDuringInit(projectPath, preset); perr != nil {
+						printCLIWarning("install", "preset", preset, perr,
+							"Continuing without the optional preset.")
+					}
 				}
 
 				tracker.Complete("final", "project ready")
@@ -925,6 +931,204 @@ func resolveAbs(p string) string {
 		}
 		rem = append(rem, filepath.Base(cur))
 		cur = parent
+	}
+}
+
+// installPresetDuringInit ports the `if preset:` block of commands/init.py. It
+// installs a preset from a local directory, a bundled (embedded) preset, or the
+// preset catalog, printing the same warnings as Python for the "not in catalog"
+// and "bundled but missing" cases (which return nil so no generic warning is
+// added). Any other failure is returned so the caller emits the single
+// _print_cli_warning("install", "preset", ...) diagnostic, exactly matching the
+// Python inner/outer PresetError/Exception handlers (both of which format an
+// identical warning line).
+func installPresetDuringInit(projectPath, preset string) error {
+	presetManager := presets.NewPresetManager(projectPath)
+	speckitVer := version.Get()
+
+	localPath := resolveAbs(preset)
+	if isDir(localPath) && pathExists(filepath.Join(localPath, "preset.yml")) {
+		_, err := presetManager.InstallFromDirectory(localPath, speckitVer, 10)
+		return err
+	}
+
+	bundledPath := assets.LocateBundledPreset(preset)
+	if bundledPath != "" {
+		tmp, err := os.MkdirTemp("", "speckit-bundled-preset-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		if err := materializeBundledPreset(bundledPath, tmp); err != nil {
+			return err
+		}
+		_, err = presetManager.InstallFromDirectory(tmp, speckitVer, 10)
+		return err
+	}
+
+	presetCatalog := presets.NewPresetCatalog(projectPath)
+	packInfo := presetCatalog.GetPackInfo(preset)
+	if packInfo == nil {
+		console.Print(fmt.Sprintf(
+			"[yellow]Warning:[/yellow] Preset '%s' not found in catalog. Skipping.", preset))
+		return nil
+	}
+	if truthy(packInfo["bundled"]) && !truthy(packInfo["download_url"]) {
+		console.Print(fmt.Sprintf(
+			"[yellow]Warning:[/yellow] Preset '%s' is bundled with spec-kit "+
+				"but could not be found in the installed package.", preset))
+		console.Print("This usually means the spec-kit installation is incomplete or corrupted.")
+		console.Print("Try reinstalling: " + extensions.REINSTALL_COMMAND)
+		return nil
+	}
+
+	zipPath, err := presetCatalog.DownloadPack(preset, "")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if pathExists(zipPath) {
+			_ = os.Remove(zipPath)
+		}
+	}()
+	_, err = presetManager.InstallFromZip(zipPath, speckitVer, 10)
+	return err
+}
+
+// materializeBundledPreset copies the embedded core_pack subtree rooted at
+// embeddedRoot (e.g. "presets/<id>") into destDir so InstallFromDirectory (an OS
+// filesystem operation) can read it. Python's _locate_bundled_preset returns a
+// real on-disk path inside the installed wheel; the Go build ships bundled
+// presets in the embedded assets, so they are materialized to a temp directory
+// first. Behaviour and output are identical.
+func materializeBundledPreset(embeddedRoot, destDir string) error {
+	fsys := assets.CorePack()
+	return fs.WalkDir(fsys, embeddedRoot, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel := "."
+		if p != embeddedRoot {
+			rel = strings.TrimPrefix(p, embeddedRoot+"/")
+		}
+		target := filepath.Join(destDir, filepath.FromSlash(rel))
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		content, rerr := fs.ReadFile(fsys, p)
+		if rerr != nil {
+			return rerr
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(target, content, 0o644)
+	})
+}
+
+// resolveActiveSkillsDir ports specify_cli.resolve_active_skills_dir: return the
+// active skills directory (creating it on demand when ai_skills is enabled), or
+// ("", false, nil) when skills are not active. It is wired into the
+// registrar/extensions ResolveActiveSkillsDir deferred hooks so preset and
+// extension installs register agent skills.
+//
+// Deviation: the safe-directory containment check reuses
+// sharedinfra.EnsureSafeSharedDirectory, which formats its (rare, symlink-attack
+// only) errors with the default "Shared infrastructure directory" context rather
+// than Python's "agent skills directory". For the Kimi native-skills fallback
+// (ai_skills not boolean True) the directory must already exist, so passing
+// through the create=True entry point performs the same validation without
+// creating anything.
+func resolveActiveSkillsDir(projectRoot string) (string, bool, error) {
+	opts := initoptions.LoadInitOptions(projectRoot)
+
+	agent, ok := opts["ai"].(string)
+	if !ok || agent == "" {
+		return "", false, nil
+	}
+
+	aiSkillsEnabled := initoptions.IsAISkillsEnabled(opts)
+	if !aiSkillsEnabled && agent != "kimi" {
+		return "", false, nil
+	}
+
+	skillsDir := filepath.Join(projectRoot, filepath.FromSlash(agents.SkillsDir(agent)))
+
+	if !aiSkillsEnabled {
+		// Kimi native-skills fallback when ai_skills is not boolean True: use the
+		// native skills directory only if it already exists.
+		if !isDir(skillsDir) {
+			return "", false, nil
+		}
+		if err := sharedinfra.EnsureSafeSharedDirectory(projectRoot, skillsDir); err != nil {
+			return "", false, err
+		}
+		return skillsDir, true, nil
+	}
+
+	// ai_skills is boolean True: create the directory safely.
+	if err := sharedinfra.EnsureSafeSharedDirectory(projectRoot, skillsDir); err != nil {
+		return "", false, err
+	}
+	return skillsDir, true, nil
+}
+
+// isDir reports whether p is an existing directory (mirrors Path.is_dir()).
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
+}
+
+// truthy mirrors Python truthiness for the JSON scalar values catalog pack-info
+// maps carry (nil/false/""/0/empty-collections are falsey).
+func truthy(v any) bool {
+	switch t := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return t
+	case string:
+		return t != ""
+	case int:
+		return t != 0
+	case int64:
+		return t != 0
+	case float64:
+		return t != 0
+	case []any:
+		return len(t) > 0
+	case map[string]any:
+		return len(t) > 0
+	default:
+		return true
+	}
+}
+
+// cliErrorDetail ports _cli_error_detail: a compact one-line exception detail.
+func cliErrorDetail(err error) string {
+	detail := strings.TrimSpace(strings.ReplaceAll(err.Error(), "\n", " "))
+	if detail != "" {
+		return detail
+	}
+	return fmt.Sprintf("%T", err)
+}
+
+// cliPhaseLabel ports _cli_phase_label: a stable operation label for user-facing
+// diagnostics.
+func cliPhaseLabel(phase, targetKind, target string) string {
+	label := strings.TrimSpace(phase + " " + targetKind)
+	if target != "" {
+		label = fmt.Sprintf("%s '%s'", label, target)
+	}
+	return label
+}
+
+// printCLIWarning ports _print_cli_warning: name the failed CLI phase and target.
+func printCLIWarning(phase, targetKind, target string, err error, continuing string) {
+	label := cliPhaseLabel(phase, targetKind, target)
+	console.Print(fmt.Sprintf("[yellow]Warning:[/yellow] Failed to %s: %s", label, cliErrorDetail(err)))
+	if continuing != "" {
+		console.Print(fmt.Sprintf("[dim]%s[/dim]", continuing))
 	}
 }
 
