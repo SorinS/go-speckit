@@ -1,0 +1,17 @@
+{
+  "integration": "goose",
+  "version": "0.12.3.dev0",
+  "installed_at": "2026-07-01T01:19:13.853522+00:00",
+  "files": {
+    ".goose/recipes/speckit.analyze.yaml": "3d7506eeb0801a7a6822c666e27bf8d12ced357aef7a11370296d04d0f3c0129",
+    ".goose/recipes/speckit.clarify.yaml": "573618ab20fa959a241d29f933f050a5646fc5d573d347dd34fb847dbf356d7a",
+    ".goose/recipes/speckit.constitution.yaml": "2c223048bc60907a3f889e223c7f58414cd3523113b5e27df23e9f9e528a46d9",
+    ".goose/recipes/speckit.implement.yaml": "4d463ed12a0c92f1dc931da8bb9808f800bdc9ae5ab26cbf95ecde88e2e7ee75",
+    ".goose/recipes/speckit.converge.yaml": "9406c4e9d4f789a1601f2e354e4ebbf25ef952055a8435d28ebbacfc6e7fa09c",
+    ".goose/recipes/speckit.plan.yaml": "02075e0dbfb5acdf8e64dbc5893dd88c6c828d8be40fd7c143660bebb6d7749d",
+    ".goose/recipes/speckit.checklist.yaml": "96d688f9c7f6d98562d89a323a3e56d40fa213d69698ac74933ade85cde4aac8",
+    ".goose/recipes/speckit.specify.yaml": "6f4830bab68c97546a050d50a6949a554e5a5d9850024fd764cf85cb70e841ba",
+    ".goose/recipes/speckit.tasks.yaml": "e186218ce89910afba86e95364e0b62b860cf39e016c68ca2a2fb6184e373698",
+    ".goose/recipes/speckit.taskstoissues.yaml": "be969d382834dc823ed26d14ec50facdbabef0ee903dd1f482a1393114ea09c3"
+  }
+}

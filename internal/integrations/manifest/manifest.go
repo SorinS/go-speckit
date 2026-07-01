@@ -326,6 +326,10 @@ func (mf *IntegrationManifest) Key() string { return mf.key }
 // Version returns the recorded CLI version string.
 func (mf *IntegrationManifest) Version() string { return mf.version }
 
+// SetVersion overrides the recorded CLI version string. Ports the Python
+// `manifest.version = version` assignment used by load_speckit_manifest.
+func (mf *IntegrationManifest) SetVersion(version string) { mf.version = version }
+
 // ProjectRoot returns the (resolved/absolute) project root.
 func (mf *IntegrationManifest) ProjectRoot() string { return mf.projectRoot }
 

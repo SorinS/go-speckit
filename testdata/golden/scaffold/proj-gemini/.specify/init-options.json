@@ -1,0 +1,8 @@
+{
+  "ai": "gemini",
+  "feature_numbering": "sequential",
+  "here": false,
+  "integration": "gemini",
+  "script": "sh",
+  "speckit_version": "0.12.3.dev0"
+}
