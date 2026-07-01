@@ -2,6 +2,14 @@ package cli
 
 import (
 	"github.com/sorins/go-speckit/internal/console"
+	"github.com/sorins/go-speckit/internal/workflows"
+	// Blank import so the eleven built-in workflow step types self-register via
+	// their package init() functions. package internal/workflows/steps imports
+	// package internal/workflows, so this side-effecting import must live in a
+	// consumer (internal/cli) rather than in the workflows package itself,
+	// which would form an import cycle. See the wiring note atop
+	// internal/workflows/commands.go.
+	_ "github.com/sorins/go-speckit/internal/workflows/steps"
 	"github.com/spf13/cobra"
 )
 
@@ -54,5 +62,5 @@ func newBundleCmd() *cobra.Command {
 }
 
 func newWorkflowCmd() *cobra.Command {
-	return &cobra.Command{Use: "workflow", Short: "Manage and run automation workflows", RunE: notImplemented("workflow")}
+	return workflows.NewWorkflowCommand()
 }
