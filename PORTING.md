@@ -63,10 +63,21 @@ to Go as a **drop-in replacement** for the `specify` CLI.
   (sole exception: internal shared-manifest key ordering, documented above).
 - Automated: internal/integrations/parity_test.go, internal/cli/init_parity_test.go.
 
-### Remaining
-- Phase 6B: extension + preset command groups (extensions/, presets/).
-- Phase 6C: bundler subsystem + bundle command group.
-- Final: full CLI help-text parity sweep; wire preset install path in init.
+- [x] P6 Integration mgmt + auth + self + catalogs (6A) ✓
+- [x] P9 Extensions + Presets modules & command groups (6B) ✓; init --preset wired ✓
+- [x] P8 Bundler subsystem + bundle command group (6C) ✓
+- [x] ALL 9 top-level command groups implemented — no stubs remain.
+
+### Verified parity (comprehensive)
+- `specify init` scaffold trees: **32/32 testable agents byte-for-byte identical** to Python
+  (all formats + all per-agent overrides), modulo the documented speckit.manifest.json key-order.
+- init --preset lean: byte-identical. version --features --json / banner / version panel: exact.
+
+### Remaining (Phase 7 cleanup)
+- [~] Shared internal/pyyaml emitter to fix extensions.yml byte-parity (yaml.v3 sequence-indent +
+      hook-event ordering vs PyYAML). In progress.
+- [ ] Optional: CLI help-text cosmetic parity (cobra vs Rich/Typer decorative panels).
+- [ ] speckit.manifest.json files-key order: cosmetic (Go embed sorts vs Python fs-order); leave sorted.
 
 ## Parity testing
 `testdata/golden/` holds reference outputs. Compare Go output against Python tool for:
