@@ -1,0 +1,9 @@
+{
+  "ai": "rovodev",
+  "ai_skills": true,
+  "feature_numbering": "sequential",
+  "here": false,
+  "integration": "rovodev",
+  "script": "sh",
+  "speckit_version": "0.12.3.dev0"
+}

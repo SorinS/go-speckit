@@ -1,0 +1,15 @@
+{
+  "version": "0.12.3.dev0",
+  "integration_state_schema": 1,
+  "installed_integrations": [
+    "forge"
+  ],
+  "integration_settings": {
+    "forge": {
+      "script": "sh",
+      "invoke_separator": "-"
+    }
+  },
+  "integration": "forge",
+  "default_integration": "forge"
+}

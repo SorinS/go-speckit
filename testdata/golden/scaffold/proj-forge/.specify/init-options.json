@@ -1,0 +1,8 @@
+{
+  "ai": "forge",
+  "feature_numbering": "sequential",
+  "here": false,
+  "integration": "forge",
+  "script": "sh",
+  "speckit_version": "0.12.3.dev0"
+}

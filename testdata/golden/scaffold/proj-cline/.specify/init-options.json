@@ -1,0 +1,8 @@
+{
+  "ai": "cline",
+  "feature_numbering": "sequential",
+  "here": false,
+  "integration": "cline",
+  "script": "sh",
+  "speckit_version": "0.12.3.dev0"
+}

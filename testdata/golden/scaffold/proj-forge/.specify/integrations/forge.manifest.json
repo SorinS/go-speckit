@@ -1,0 +1,17 @@
+{
+  "integration": "forge",
+  "version": "0.12.3.dev0",
+  "installed_at": "2026-07-01T01:37:35.678053+00:00",
+  "files": {
+    ".forge/commands/speckit.analyze.md": "b389a71f6f935827dcd2fea8174d6b098c593f6dbd0226d2f03c10d235fa1ada",
+    ".forge/commands/speckit.clarify.md": "c2269b85238d689676f72d3dae7053317e444bf143b005d1c6e7a4e28ed80250",
+    ".forge/commands/speckit.constitution.md": "78e18c075a9b712277edcc464a8a20fac2237755e5d2117315484b6298493545",
+    ".forge/commands/speckit.implement.md": "a734cb486b1aa043550d3964fb47626d534e3dd3a44d9fc574897e2c7b563403",
+    ".forge/commands/speckit.converge.md": "ec31e8c859fa5eed78b015d8448403407381a5ce30a4f8b67854297e38ddff9d",
+    ".forge/commands/speckit.plan.md": "5f8db9048e62a80abd31202a7d7758a098c53deebb5f4c4b8e887e5a7cc2afb5",
+    ".forge/commands/speckit.checklist.md": "ecf057e8c35d9e41689eea5b23d76625fa16790409fc269eb4460ccfc0df599e",
+    ".forge/commands/speckit.specify.md": "3deb0c5b3970f5055146d4f04d69298c5352f8765ae8fa4e212c9bc9105f6d2f",
+    ".forge/commands/speckit.tasks.md": "7b3288984bb351332e17b0f29dbe36713840d1e37b79ff239b57c97416aeb8a0",
+    ".forge/commands/speckit.taskstoissues.md": "01a0ba392651054d462ead359301cbe7f986c5c2808d80c47311bffa96985f68"
+  }
+}
