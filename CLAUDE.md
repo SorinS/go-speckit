@@ -87,6 +87,19 @@ isolated `HOME`) and diff the `.specify/` trees, normalizing timestamps
 - `self upgrade` — the upgrade *mechanism* is adapted for a Go binary (Python upgrades a pip/uv
   install); `self check` behavior is faithful.
 
+## Platform support
+
+Primary targets are **macOS and Linux** (amd64/arm64), verified end-to-end. **Windows** compiles,
+links, and runs (`make build-windows-amd64` → a PE32+ exe), and the Windows-specific runtime paths
+are handled — `chmod` no-ops, default script type is `ps`, manifest keys are `filepath.ToSlash`'d
+so scaffold output stays byte-identical, and ANSI colors are enabled via
+`ENABLE_VIRTUAL_TERMINAL_PROCESSING` (`internal/console/vt_windows.go`). Two Windows caveats remain:
+the interactive agent/script picker falls back to a **numbered line-input prompt** instead of the
+arrow-key selector (raw-mode console input is Unix-only — see the `//go:build` split across
+`internal/console/tty_*.go` and `select_raw_*.go`), and symlink-based command registration
+(extension `link_outputs` / dev mode) needs Windows Developer Mode. Windows is **not
+hardware-tested** — no Windows CI/machine was available during the port.
+
 ## Gotchas
 
 - `go` is at `/opt/homebrew/bin` — export PATH first or invoke it absolutely.
