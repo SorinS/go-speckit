@@ -1,13 +1,12 @@
 package console
 
 import (
+	"bufio"
 	"fmt"
-	"io"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
-	"syscall"
-	"unsafe"
 )
 
 // Option is a single selectable entry in SelectWithArrows. Key is the value
@@ -61,9 +60,13 @@ func SelectWithArrows(options []Option, promptText, defaultKey string) (string, 
 
 	fd := int(os.Stdin.Fd())
 	restore, raw := enterRaw(fd)
-	if raw {
-		defer restore()
+	if !raw {
+		// Raw-mode console input is unavailable (Windows, or a terminal that
+		// rejected the mode switch). Fall back to a numbered line-input prompt
+		// so selection still works — without arrow keys, but fully functional.
+		return selectLineFallback(options, promptText, defaultKey)
 	}
+	defer restore()
 
 	// transient mirrors `_transient = sys.platform != "win32"`: the panel is
 	// erased from the screen when the selection ends.
@@ -211,12 +214,65 @@ func eraseRegion(n int) {
 }
 
 // ---------------------------------------------------------------------------
+// Line-input fallback (no raw mode available, e.g. Windows)
+// ---------------------------------------------------------------------------
+
+// selectLineFallback presents a numbered list and reads a whole line of input,
+// accepting either the 1-based index or the option key. An empty line selects
+// defaultKey. EOF cancels (exit code 1). This is the graceful degradation used
+// wherever the raw-mode arrow-key selector is unavailable.
+func selectLineFallback(options []Option, promptText, defaultKey string) (string, error) {
+	Print("[bold]" + promptText + "[/bold]")
+	for i, o := range options {
+		suffix := ""
+		if o.Key == defaultKey {
+			suffix = " [dim](default)[/dim]"
+		}
+		Print(fmt.Sprintf("  [cyan]%d[/cyan]. [cyan]%s[/cyan] [dim](%s)[/dim]%s", i+1, o.Key, o.Label, suffix))
+	}
+
+	reader := bufio.NewReader(os.Stdin)
+	for {
+		prompt := "[cyan]?[/cyan] Enter choice (number or key)"
+		if defaultKey != "" {
+			prompt += " [dim][" + defaultKey + "][/dim]"
+		}
+		fmt.Fprint(os.Stdout, applyMarkup(prompt+": "))
+
+		line, err := reader.ReadString('\n')
+		choice := strings.TrimSpace(line)
+		if choice == "" {
+			if err != nil { // EOF/read error with no input → cancel.
+				Println()
+				Print("[yellow]Selection cancelled[/yellow]")
+				return "", selectExit{code: 1}
+			}
+			if defaultKey != "" {
+				return defaultKey, nil
+			}
+			continue
+		}
+		if n, e := strconv.Atoi(choice); e == nil && n >= 1 && n <= len(options) {
+			return options[n-1].Key, nil
+		}
+		for _, o := range options {
+			if o.Key == choice {
+				return o.Key, nil
+			}
+		}
+		Print("[red]Invalid choice. Enter a number 1–" + strconv.Itoa(len(options)) + " or an option key.[/red]")
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Raw-mode keypress reading (mirrors readchar.readkey + get_key)
 // ---------------------------------------------------------------------------
 
 // readAction reads a single logical keypress and maps it to an action string
 // ("up", "down", "enter", "escape", or "other"). The second return value is true
-// only for Ctrl-C, mirroring get_key raising KeyboardInterrupt.
+// only for Ctrl-C, mirroring get_key raising KeyboardInterrupt. It is only
+// reached when raw mode was successfully entered (Unix); the platform-specific
+// byte readers live in select_raw_unix.go / select_raw_stub.go.
 func readAction(fd int) (string, bool) {
 	b, err := readByteBlocking(fd)
 	if err != nil { // EOF or read error — treat as cancellation.
@@ -255,113 +311,4 @@ func readAction(fd int) (string, bool) {
 		return "", true
 	}
 	return "other", false
-}
-
-// enterRaw switches the terminal to a raw-ish mode suitable for single-keypress
-// reads: echo, canonical mode, signal generation, and extended input processing
-// are disabled, and VMIN/VTIME are set for a blocking one-byte read. Input and
-// output flags are left untouched (OPOST stays on, so newlines still render as
-// CR/LF; ISIG off means Ctrl-C arrives as byte 0x03). It returns a restore
-// function and whether raw mode was successfully entered.
-func enterRaw(fd int) (func(), bool) {
-	old, err := getTermios(fd)
-	if err != nil {
-		return nil, false
-	}
-	// syscall.Read below bypasses the runtime poller; ensure the fd blocks.
-	_ = syscall.SetNonblock(fd, false)
-
-	raw := old
-	raw.Lflag &^= syscall.ECHO | syscall.ICANON | syscall.ISIG | syscall.IEXTEN
-	raw.Cc[syscall.VMIN] = 1
-	raw.Cc[syscall.VTIME] = 0
-	if err := setTermios(fd, &raw); err != nil {
-		_ = syscall.SetNonblock(fd, true)
-		return nil, false
-	}
-	return func() {
-		setTermios(fd, &old)
-		_ = syscall.SetNonblock(fd, true)
-	}, true
-}
-
-// setReadTimeout toggles between the blocking one-byte read mode (VMIN=1,
-// VTIME=0) and a short-timeout poll (VMIN=0, VTIME=1 ≈ 0.1s) used to detect
-// whether an ESC byte is the start of an arrow-key sequence or a bare Escape.
-func setReadTimeout(fd int, on bool) {
-	t, err := getTermios(fd)
-	if err != nil {
-		return
-	}
-	if on {
-		t.Cc[syscall.VMIN] = 0
-		t.Cc[syscall.VTIME] = 1
-	} else {
-		t.Cc[syscall.VMIN] = 1
-		t.Cc[syscall.VTIME] = 0
-	}
-	setTermios(fd, &t)
-}
-
-// readByteBlocking reads exactly one byte, retrying on EINTR.
-func readByteBlocking(fd int) (byte, error) {
-	var buf [1]byte
-	for {
-		n, err := syscall.Read(fd, buf[:])
-		if err == syscall.EINTR {
-			continue
-		}
-		if err != nil {
-			return 0, err
-		}
-		if n == 0 {
-			return 0, io.EOF
-		}
-		return buf[0], nil
-	}
-}
-
-// readByteTimeout reads one byte under the VTIME timeout, returning ok=false when
-// the timeout elapses with no input (VMIN=0, VTIME>0 → read returns 0 bytes).
-func readByteTimeout(fd int) (byte, bool) {
-	var buf [1]byte
-	for {
-		n, err := syscall.Read(fd, buf[:])
-		if err == syscall.EINTR {
-			continue
-		}
-		if err != nil || n == 0 {
-			return 0, false
-		}
-		return buf[0], true
-	}
-}
-
-// getTermios reads the terminal attributes for fd via ioctl.
-func getTermios(fd int) (syscall.Termios, error) {
-	var t syscall.Termios
-	_, _, errno := syscall.Syscall(
-		syscall.SYS_IOCTL,
-		uintptr(fd),
-		uintptr(ioctlReadTermios),
-		uintptr(unsafe.Pointer(&t)),
-	)
-	if errno != 0 {
-		return t, errno
-	}
-	return t, nil
-}
-
-// setTermios writes the terminal attributes for fd via ioctl.
-func setTermios(fd int, t *syscall.Termios) error {
-	_, _, errno := syscall.Syscall(
-		syscall.SYS_IOCTL,
-		uintptr(fd),
-		uintptr(ioctlWriteTermios),
-		uintptr(unsafe.Pointer(t)),
-	)
-	if errno != 0 {
-		return errno
-	}
-	return nil
 }

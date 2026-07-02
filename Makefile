@@ -53,6 +53,9 @@ help: ## Show this help message
 all: build-linux-amd64 build-linux-arm64 build-windows-amd64 build-darwin-amd64 build-darwin-arm64 ## Build all cross-compiled binaries
 build-all: all ## Alias for 'all'
 
+# NOTE: Windows builds and runs, but the interactive arrow-key selector falls
+# back to a numbered line-input prompt (raw-mode console input is Unix-only).
+
 .PHONY: build
 build: ## Build native binary for current OS/arch (bin/specify)
 	$(call echo,"Building native binary: $(NATIVE_OS)-$(NATIVE_ARCH)")
